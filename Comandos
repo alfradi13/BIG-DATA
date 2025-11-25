@@ -1,1 +1,135 @@
-dd
+/**
+ * TAREA 4: ALMACENAMIENTO Y CONSULTAS DE DATOS EN BIG DATA
+ * Colección utilizada: socialmedia
+ * Base de Datos asumida: test (o la base de datos donde se encuentra la colección 'socialmedia')
+ */
+
+// Antes de ejecutar, asegúrate de estar en la Base de Datos correcta:
+// use test 
+
+
+// -----------------------------------------------------------------------------
+// 1. CONSULTAS BÁSICAS (CRUD)
+// -----------------------------------------------------------------------------
+
+// 1.1. Inserción (insertOne)
+// Objetivo: Agregamos un nuevo documento de prueba con el User_ID: "U_1001”.
+db.socialmedia.insertOne({
+  User_ID: "U_1001",
+  App: "LinkedIn",
+  Daily_Minutes_Spent: 45,
+  Posts_Per_Day: 2,
+  Likes_Per_Day: 30,
+  Follows_Per_Day: 5,
+  date: new Date("2025-11-15T00:00:00Z")
+});
+
+// Verificación de la Inserción
+db.socialmedia.find({ User_ID: "U_1001" });
+
+
+// 1.2. Selección (find)
+// Objetivo: Recuperar un documento específico por ID: “U_22”.
+db.socialmedia.find({ User_ID: "U_22" }).pretty();
+
+
+// 1.3. Actualización (updateOne)
+// Objetivo: Modificar Daily_Minutes_Spent a 120 y App a "Instagram" para el usuario "U_22".
+db.socialmedia.updateOne(
+  { User_ID: "U_22" }, // Criterio de Búsqueda
+  { 
+    $set: { 
+      Daily_Minutes_Spent: 120, // Nuevo valor de minutos
+      App: "Instagram"           // Nuevo valor de App
+    } 
+  } 
+);
+
+// Verificación de la Actualización
+db.socialmedia.find({ User_ID: "U_22" }).pretty();
+
+
+// 1.4. Eliminación (deleteOne)
+// Objetivo: Borrar el registro del usuario de prueba "U_999" (o "U_1001" si no se usó U_999).
+// Nota: Usaremos U_1001 ya que fue el que se insertó en este documento.
+db.socialmedia.deleteOne({ User_ID: "U_1001" });
+
+// Verificación de la Eliminación (no debería arrojar resultados)
+db.socialmedia.find({ User_ID: "U_1001" });
+
+
+// -----------------------------------------------------------------------------
+// 2. CONSULTAS CON FILTROS Y OPERADORES
+// -----------------------------------------------------------------------------
+
+// 2.1. Usuarios con Uso Extremo (Alto Consumo)
+// Operador: $gt (Mayor que)
+// Objetivo: Filtra usuarios que pasan más de 240 minutos (4 horas) al día.
+db.socialmedia.find({ Daily_Minutes_Spent: { $gt: 240 } }).pretty();
+
+
+// 2.2. Patrón de Uso: Bajo Compromiso
+// Operadores: $lt (Menor que), AND implícito
+// Objetivo: Cuenta usuarios que publican menos de 2 posts Y hacen menos de 2 seguimientos.
+db.socialmedia.find({ Posts_Per_Day: { $lt: 2 }, Follows_Per_Day: { $lt: 2 } }).count();
+
+
+// 2.3. Uso en Plataformas Clave (OR)
+// Operadores: $in, $gt
+// Objetivo: Busca usuarios que usan Instagram O TikTok Y que pasan más de 180 minutos.
+db.socialmedia.find({ App: { $in: ["Instagram", "TikTok"] }, Daily_Minutes_Spent: { $gt: 180 } });
+
+
+// 2.4. Usuarios con Interacción Media (Rango)
+// Operadores: $gte (Mayor o igual), $lte (Menor o igual)
+// Objetivo: Filtra usuarios cuyos Likes_Per_Day están entre 50 y 100.
+db.socialmedia.find({ Likes_Per_Day: { $gte: 50, $lte: 100 } }).pretty();
+
+
+// -----------------------------------------------------------------------------
+// 3. CONSULTAS DE AGREGACIÓN PARA CÁLCULO DE ESTADÍSTICAS
+// -----------------------------------------------------------------------------
+
+// 3.1. Agregación A: Promedio de Uso e Interacción por Aplicación
+// Objetivo: Calcular el tiempo promedio de uso diario y el promedio de Posts por día para cada aplicación.
+// Operadores clave: $group, $avg, $sum, $sort
+db.socialmedia.aggregate([
+  {
+    $group: {
+      _id: "$App", // Agrupa los documentos por el nombre de la App
+      promedio_minutos_diario: { $avg: "$Daily_Minutes_Spent" }, // Calcula el promedio de minutos
+      promedio_posts_diario: { $avg: "$Posts_Per_Day" },         // Calcula el promedio de posts
+      total_registros: { $sum: 1 } // Cuenta cuántos usuarios hay por cada App
+    }
+  },
+  {
+    $sort: { promedio_minutos_diario: -1 } // Ordena de mayor a menor tiempo de uso promedio
+  }
+]);
+
+
+// 3.2. Agregación B: Consumo Total Global y Usuarios "Premium"
+// Objetivo: Calcular el total general de minutos consumidos en todo el dataset y el conteo de usuarios con interacción alta (> 100 Likes).
+// Operadores clave: $group, $sum, $max, $cond
+db.socialmedia.aggregate([
+  {
+    $group: {
+      _id: null, // Agrupa todo el conjunto de datos en un solo resultado global
+      total_minutos_global: { $sum: "$Daily_Minutes_Spent" }, // Suma todos los minutos consumidos
+      max_likes_por_dia: { $max: "$Likes_Per_Day" }, // Encuentra el valor máximo de Likes
+      conteo_usuarios_alta_interaccion: { // Cuenta condicional con $cond
+        $sum: { 
+          $cond: [ 
+            { $gt: ["$Likes_Per_Day", 100] }, // Condición: si Likes > 100
+            1, // Si es verdadero, suma 1
+            0  // Si es falso, suma 0
+          ] 
+        }
+      }
+    }
+  },
+  {
+    // Proyecta (muestra) los resultados finales sin el _id del grupo
+    $project: { _id: 0, total_minutos_global: 1, max_likes_por_dia: 1, conteo_usuarios_alta_interaccion: 1 }
+  }
+]);
